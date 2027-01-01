@@ -1,0 +1,45 @@
+name: Full check 94
+on:
+  push:
+    branches: [ci/full-check-94]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.repository == 'rojhaturek/tigrcorn' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: baseline
+            sha: 60aeb360d140e3998713c31456d066fb0fc64429
+          - label: candidate
+            sha: e82974915514b8f996073738eded038cfc86bf84
+    name: ${{ matrix.label }} / Python 3.13
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
+        with:
+          version: '0.13.6'
+          enable-cache: false
+      - id: sync
+        run: uv sync --locked --python 3.13 --extra certification --extra dev
+      - run: .venv/bin/python tools/govchk.py scan
+      - if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: PYTHONPATH=src .venv/bin/python -m compileall -q src benchmarks tools
+      - if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: PYTHONPATH=src .venv/bin/pytest -q --junitxml=pytest-results.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        with:
+          name: junit-94-${{ matrix.label }}
+          path: pytest-results.xml
+          retention-days: 1
+          if-no-files-found: error
